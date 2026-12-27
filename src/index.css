@@ -1,0 +1,250 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper: rgba(247, 248, 245, 0.92);
+  --paper-solid: #f7f8f5;
+  --ink: #0e1f1a;
+  --muted: #52665e;
+  --rule: rgba(14, 31, 26, 0.14);
+  --rule-strong: rgba(14, 31, 26, 0.28);
+  --accent: #14624c;
+  --accent-hover: #0d4737;
+  --accent-soft: rgba(20, 98, 76, 0.1);
+}
+
+[data-lighting='golden'] {
+  --paper: rgba(251, 245, 236, 0.92);
+  --paper-solid: #fbf5ec;
+  --accent: #1e5b47;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  background: #d8dfd9;
+  color: var(--ink);
+}
+
+.font-mono-tech {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Architectural Drafting Sheet Surface */
+.arch-sheet {
+  background: var(--paper);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid var(--rule);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 16px 40px rgba(8, 24, 19, 0.16);
+}
+
+/* Ultra-clean thin scrollbars */
+.arch-scroll {
+  scrollbar-width: none;
+}
+.arch-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Fine corner crosshairs for genuine CAD drawing stamp feel */
+.arch-tick-box {
+  position: relative;
+}
+.arch-tick-box::before,
+.arch-tick-box::after {
+  content: '';
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-color: var(--accent);
+  pointer-events: none;
+}
+.arch-tick-box::before {
+  top: -1px;
+  left: -1px;
+  border-top: 2px solid;
+  border-left: 2px solid;
+}
+.arch-tick-box::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 2px solid;
+  border-right: 2px solid;
+}
+
+/* Swiss Architectural Leader-Line Callout Pins */
+.pin-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 10;
+}
+
+.pin-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Exact building anchor dot */
+.pin-btn::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--paper-solid);
+  border: 2px solid var(--ink);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 200ms ease, background-color 200ms ease, border-color 200ms ease, opacity 200ms ease;
+}
+
+.pin-chip {
+  position: absolute;
+  left: 0;
+  bottom: var(--lift, 26px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 7px;
+  border-radius: 3px;
+  background: rgba(248, 249, 246, 0.94);
+  color: var(--ink);
+  border: 1px solid rgba(14, 31, 26, 0.28);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(8, 24, 19, 0.22);
+  transition: background-color 180ms, color 180ms, border-color 180ms, opacity 220ms, transform 180ms;
+}
+
+.pin-num {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--accent);
+  padding-right: 5px;
+  border-right: 1px solid rgba(14, 31, 26, 0.16);
+}
+
+/* Hairline vertical leader stem */
+.pin-chip::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 0.5px);
+  top: 100%;
+  width: 1px;
+  height: var(--lift, 26px);
+  background: rgba(14, 31, 26, 0.75);
+}
+
+.pin-chip:hover {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+  transform: translateX(-50%) translateY(-2px);
+}
+.pin-chip:hover .pin-num {
+  color: #a8df88;
+  border-right-color: rgba(255, 255, 255, 0.22);
+}
+
+.pin-btn.is-active::before {
+  background: var(--accent);
+  border-color: #fff;
+  transform: scale(1.35);
+}
+
+.pin-btn.is-active .pin-chip {
+  background: var(--accent);
+  color: #fff;
+  border-color: #fff;
+  font-size: 0.78rem;
+  padding: 6px 12px 6px 8px;
+  box-shadow: 0 12px 28px rgba(13, 71, 55, 0.42);
+}
+
+.pin-btn.is-active .pin-num {
+  color: rgba(255, 255, 255, 0.85);
+  border-right-color: rgba(255, 255, 255, 0.28);
+}
+
+.pin-btn.is-active .pin-chip::after {
+  background: var(--accent);
+  width: 1.5px;
+}
+
+.pin-layer.mode-active .pin-btn:not(.is-active)::before,
+.pin-layer.mode-active .pin-btn:not(.is-active) .pin-chip,
+.pin-layer.mode-off .pin-btn::before,
+.pin-layer.mode-off .pin-chip {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Smooth slide-in for inspector sheet */
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-in {
+  animation: sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hairline pulsing progress bar for loading */
+@keyframes bar-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+.loading-bar-run {
+  animation: bar-slide 1.35s ease-in-out infinite;
+}
+
+@media (max-width: 767px) {
+  .pin-layer.mode-all .pin-btn:not(.is-active) .pin-chip {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pin-layer.mode-all .pin-btn:not(.is-active)::before {
+    width: 12px;
+    height: 12px;
+    left: -6px;
+    top: -6px;
+    background: var(--accent);
+    border-color: #fff;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+}
