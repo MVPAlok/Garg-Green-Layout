@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Play, Pause, RotateCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import { STOP_KEYS, STOP_META } from '../data/plantCopy';
 
@@ -47,15 +48,31 @@ export default function ZoneDock({
   onNext,
 }) {
   const short = SHORT_NAMES[language] || SHORT_NAMES.en;
+  const navRef = useRef(null);
+
+  // Smoothly auto-scroll active zone chip into center view on small screens
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const activeIndex = stop < 0 ? 0 : stop + 1;
+    const btn = nav.children[activeIndex];
+    if (btn) {
+      nav.scrollTo({
+        left: btn.offsetLeft - nav.clientWidth / 2 + btn.clientWidth / 2,
+        behavior: 'smooth',
+      });
+    }
+  }, [stop]);
 
   return (
-    <div className="pointer-events-auto arch-sheet rounded-[4px] flex items-stretch max-w-full overflow-hidden">
+    <div className="pointer-events-auto arch-sheet rounded-[4px] flex items-stretch w-full md:w-auto max-w-full overflow-hidden">
       {/* Tour Play Button */}
       <button
         type="button"
         onClick={onTogglePlay}
         disabled={!ready}
-        className="px-3.5 sm:px-4 h-11 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white flex items-center gap-2 text-[11px] font-mono-tech font-semibold uppercase tracking-[0.06em] flex-shrink-0 disabled:opacity-40 transition-colors"
+        aria-label={playing ? c.pause : finished ? c.replay : c.play}
+        className="px-3 sm:px-4 h-11 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white flex items-center gap-1.5 sm:gap-2 text-[11px] font-mono-tech font-semibold uppercase tracking-[0.06em] flex-shrink-0 disabled:opacity-40 transition-colors"
       >
         {playing ? (
           <Pause className="w-3.5 h-3.5 fill-current" />
@@ -74,6 +91,7 @@ export default function ZoneDock({
           onClick={onPrev}
           disabled={!ready}
           title={`${c.prev} (←)`}
+          aria-label={c.prev}
           className="w-9 flex items-center justify-center text-[var(--ink)] hover:bg-black/5 disabled:opacity-35 transition-colors border-r border-[var(--rule)]"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -83,6 +101,7 @@ export default function ZoneDock({
           onClick={onNext}
           disabled={!ready}
           title={`${c.next} (→)`}
+          aria-label={c.next}
           className="w-9 flex items-center justify-center text-[var(--ink)] hover:bg-black/5 disabled:opacity-35 transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
@@ -90,12 +109,12 @@ export default function ZoneDock({
       </div>
 
       {/* Horizontal Blueprint Zone Ruler */}
-      <nav className="flex items-stretch overflow-x-auto arch-scroll divide-x divide-[var(--rule)]">
+      <nav ref={navRef} className="flex-1 flex items-stretch overflow-x-auto arch-scroll divide-x divide-[var(--rule)] min-w-0">
         <button
           type="button"
           onClick={() => onSelectStop(-1)}
           disabled={!ready}
-          className={`relative px-3.5 h-11 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold transition-colors ${
+          className={`relative px-3 sm:px-3.5 h-11 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold flex-shrink-0 transition-colors ${
             stop === -1
               ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
               : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-black/[0.03]'
@@ -115,7 +134,7 @@ export default function ZoneDock({
               onClick={() => onSelectStop(i)}
               disabled={!ready}
               title={c.stops[key].title}
-              className={`relative px-3 sm:px-3.5 h-11 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold transition-colors ${
+              className={`relative px-3 sm:px-3.5 h-11 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold flex-shrink-0 transition-colors ${
                 active
                   ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
                   : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-black/[0.03]'

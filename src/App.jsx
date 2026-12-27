@@ -25,6 +25,8 @@ export default function App() {
   const [finished, setFinished] = useState(false);
   const [showHud, setShowHud] = useState(true);
   const [cardOpen, setCardOpen] = useState(true);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [activePreset, setActivePreset] = useState('overview');
   const [labelMode, setLabelMode] = useState('all'); // all | active | off
   const [roofMode, setRoofMode] = useState('auto'); // auto | open | closed
@@ -129,6 +131,7 @@ export default function App() {
     setFinished(false);
     setStop(idx);
     setCardOpen(true);
+    setMobileOptionsOpen(false);
     stopRef.current = idx;
     if (idx < 0) setActivePreset('overview');
     else setActivePreset('');
@@ -142,6 +145,8 @@ export default function App() {
     }
     setFinished(false);
     setCardOpen(true);
+    setMobileOptionsOpen(false);
+    setMobileExpanded(false);
     const target = stop < 0 || stop === STOP_KEYS.length - 1 ? 0 : stop;
     setStop(target);
     stopRef.current = target;
@@ -194,6 +199,8 @@ export default function App() {
     stopRef.current = -1;
     setActivePreset('overview');
     setCardOpen(true);
+    setMobileExpanded(false);
+    setMobileOptionsOpen(false);
     plantRef.current?.resetView();
   }, []);
 
@@ -341,22 +348,44 @@ export default function App() {
 
       {showHud && (
         <>
-          {/* Right Architectural Spec Sheet */}
+          {/* Desktop Top-Right Architectural Spec Sheet (mobile renders inside bottom stack) */}
           {cardOpen && (
-            <InspectorCard
-              c={c}
-              stop={stop}
-              onPrev={handlePrev}
-              onNext={handleNext}
-              onClose={() => {
-                if (stop >= 0) goToStop(-1);
-                setCardOpen(false);
-              }}
-            />
+            <div className="hidden md:block">
+              <InspectorCard
+                c={c}
+                stop={stop}
+                expanded={mobileExpanded}
+                setExpanded={setMobileExpanded}
+                onPrev={handlePrev}
+                onNext={handleNext}
+                onClose={() => {
+                  if (stop >= 0) goToStop(-1);
+                  setCardOpen(false);
+                }}
+              />
+            </div>
           )}
 
-          {/* Unified Bottom Drafting Dock (Camera/Tools + Numbered Zone Ruler) */}
-          <div className="pointer-events-none fixed left-3 right-3 bottom-3 sm:bottom-5 z-20 flex flex-col items-center gap-2">
+          {/* Unified Bottom Drafting Dock (Organized Stack on Mobile, Clean Ruler on Desktop) */}
+          <div className="pointer-events-none fixed left-3 right-3 bottom-0 z-20 flex flex-col items-center gap-2 safe-bottom sm:pb-5">
+            {/* Mobile Compact / Expandable Zone Info Sheet */}
+            {cardOpen && !mobileOptionsOpen && (
+              <div className="md:hidden w-full">
+                <InspectorCard
+                  c={c}
+                  stop={stop}
+                  expanded={mobileExpanded}
+                  setExpanded={setMobileExpanded}
+                  onPrev={handlePrev}
+                  onNext={handleNext}
+                  onClose={() => {
+                    if (stop >= 0) goToStop(-1);
+                    setCardOpen(false);
+                  }}
+                />
+              </div>
+            )}
+
             <ViewControls
               c={c}
               ready={ready}
@@ -372,6 +401,8 @@ export default function App() {
               onToggleLighting={handleToggleLighting}
               onSnapshot={handleSnapshot}
               snapshotToast={snapshotToast}
+              mobileOpen={mobileOptionsOpen}
+              setMobileOpen={setMobileOptionsOpen}
             />
             <ZoneDock
               c={c}
