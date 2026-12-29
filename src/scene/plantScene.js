@@ -80,7 +80,9 @@ export async function createPlant(canvas, { phone, onFrame, onDrag }) {
   scene.fog = new THREE.Fog(HAZE, 400, 1500);
   const camera = new THREE.PerspectiveCamera(32, 1, 2, 3200);
   const tex = await makeTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()), breathe);
-  const uTime = { value: 0 }, uNoise = { value: tex.noise };
+  const uTime = { value: 0 }, uFlameTime = { value: 0 }, uNoise = { value: tex.noise };
+  const flareExtras = [];
+  let flareLight = null;
 
   /* ── Sky and sun. The sky also lights the plant and shows in its metal ── */
   const SUN = new THREE.Vector3(-150, 168, -112);
@@ -571,7 +573,181 @@ export async function createPlant(canvas, { phone, onFrame, onDrag }) {
   /* ── H2S scrubber, flare, electric hot water generator ── */
   { const t = frame(713, 999, 0); ground(713, 999, 10, 8, 0); put(M.concrete, box(10, 0.4, 8), 0, 0.2, 0, 0, t);
     [-2.4, 2.4].forEach((o) => tower(o < 0 ? M.white : M.inox, 1.3, 7, o, 0, t)); put(M.galv, box(7.8, 0.06, 1.1), 0, 6.4, 1.95, 0, t); rail([[-3.9, 6.4, 1.45], [-3.9, 6.4, 2.45], [3.9, 6.4, 2.45], [3.9, 6.4, 1.45]], t); [-3.8, 0, 3.8].forEach((x) => bar(M.grey, [x, 0.4, 2.4], [x, 6.4, 2.4], 0.07, t)); pump(-2.4, 3.2, t, 1); pump(2.4, 3.2, t, 1); put(M.blue, cyl(0.7, 1.5, 20), 4.2, 1.15, -2.6, 0, t); }
-  { const t = frame(462, 1050, 0); ground(462, 1050, 2.6, 2.6, 0); put(M.concrete, box(2.6, 0.4, 2.6), 0, 0.2, 0, 0, t); bar(M.yellow, [0, 0.4, 0], [0, 7.6, 0], 0.18, t, 12); put(M.inox, new THREE.CylinderGeometry(0.62, 0.5, 2.1, 20, 1, true), 0, 8.5, 0, 0, t); put(M.dark, cyl(0.48, 0.1, 18), 0, 8.2, 0, 0, t); [0, 2.09, 4.19].forEach((a) => bar(M.galv, [0, 7, 0], [Math.cos(a) * 3.4, 0.1, Math.sin(a) * 3.4], 0.025, t, 4)); put(M.grey, box(0.7, 1.1, 0.4), 1, 1, 0.9, 0, t); }
+  {
+    const t = frame(462, 1050, 0);
+    ground(462, 1050, 2.6, 2.6, 0);
+    put(M.concrete, box(2.6, 0.4, 2.6), 0, 0.2, 0, 0, t);
+    bar(M.yellow, [0, 0.4, 0], [0, 7.6, 0], 0.18, t, 12);
+    put(M.inox, new THREE.CylinderGeometry(0.62, 0.5, 2.1, 20, 1, true), 0, 8.5, 0, 0, t);
+    put(M.dark, cyl(0.48, 0.1, 18), 0, 8.2, 0, 0, t);
+    [0, 2.09, 4.19].forEach((a) => bar(M.galv, [0, 7, 0], [Math.cos(a) * 3.4, 0.1, Math.sin(a) * 3.4], 0.025, t, 4));
+    put(M.grey, box(0.7, 1.1, 0.4), 1, 1, 0.9, 0, t);
+
+    // ── Live Burning Flare Effect (animated volumetric shader + sparks + flickering light) ──
+    const flareGroup = new THREE.Group();
+    flareGroup.applyMatrix4(t);
+
+    const flameMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+      uniforms: { uTime: uFlameTime, uNoise },
+      vertexShader: `
+        varying vec2 vUv;
+        varying float vH;
+        uniform float uTime;
+        void main() {
+          vUv = uv;
+          float h = clamp(uv.y, 0.0, 1.0);
+          vH = h;
+          vec3 p = position;
+          // Gentle wind lean & turbulent flicker growing toward the tip
+          float sway = sin(uTime * 5.2 + h * 4.5) * 0.18 + sin(uTime * 11.7 + h * 8.0) * 0.09;
+          p.x += (0.28 * h * h) + sway * h * h;
+          p.z += cos(uTime * 4.4 + h * 5.0) * 0.14 * h * h;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying float vH;
+        uniform float uTime;
+        uniform sampler2D uNoise;
+        void main() {
+          vec2 uv1 = vec2(vUv.x * 2.4, vUv.y * 1.6 - uTime * 2.4);
+          vec2 uv2 = vec2(vUv.x * 4.2 + 0.37, vUv.y * 2.8 - uTime * 3.8);
+          float n = texture2D(uNoise, uv1).r * 0.62 + texture2D(uNoise, uv2).r * 0.38;
+
+          // Carve jagged licking tongues near the top
+          float edge = 1.0 - smoothstep(0.18, 0.96, vH + (n - 0.5) * 0.65);
+          float baseFade = smoothstep(0.0, 0.12, vH);
+          float alpha = clamp(edge * baseFade * 1.45, 0.0, 1.0);
+          if (alpha < 0.02) discard;
+
+          // Realistic BioCNG/methane color ramp: blue-white base -> bright gold -> deep orange tip
+          vec3 cBlue = vec3(0.35, 0.68, 1.0);
+          vec3 cWhite = vec3(1.0, 0.97, 0.85);
+          vec3 cGold = vec3(1.0, 0.68, 0.12);
+          vec3 cRed = vec3(0.95, 0.22, 0.03);
+
+          vec3 col = mix(cBlue, cWhite, smoothstep(0.02, 0.22, vH));
+          col = mix(col, cGold, smoothstep(0.20, 0.52, vH + (n - 0.5) * 0.2));
+          col = mix(col, cRed, smoothstep(0.55, 0.92, vH));
+
+          gl_FragColor = vec4(col * (1.25 + n * 0.75), alpha);
+        }
+      `,
+    });
+
+    // Outer & inner volumetric tapered flame shells rising clearly above the 9.55 m shroud
+    const outerGeo = new THREE.CylinderGeometry(0.06, 0.52, 4.1, 20, 18, true);
+    outerGeo.translate(0, 2.05, 0);
+    const outerFlame = new THREE.Mesh(outerGeo, flameMat);
+    outerFlame.position.y = 8.4;
+
+    const innerGeo = new THREE.CylinderGeometry(0.04, 0.34, 2.75, 16, 14, true);
+    innerGeo.translate(0, 1.375, 0);
+    const innerFlame = new THREE.Mesh(innerGeo, flameMat);
+    innerFlame.position.y = 8.35;
+    innerFlame.rotation.y = Math.PI * 0.5;
+
+    // Crossed billboard sheets for rich silhouette from overhead & side angles
+    const sheetGeo = new THREE.PlaneGeometry(1.15, 3.85, 4, 16);
+    sheetGeo.translate(0, 1.925, 0);
+    const sheetA = new THREE.Mesh(sheetGeo, flameMat);
+    sheetA.position.y = 8.4;
+    const sheetB = new THREE.Mesh(sheetGeo, flameMat);
+    sheetB.position.y = 8.4;
+    sheetB.rotation.y = Math.PI * 0.5;
+
+    // Soft additive heat halo around the burner mouth
+    const glowMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+      uniforms: { uTime: uFlameTime },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          mv.xy += position.xy;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform float uTime;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0;
+          float pulse = 0.88 + sin(uTime * 8.5) * 0.08 + cos(uTime * 14.3) * 0.05;
+          float a = pow(max(0.0, 1.0 - d), 2.4) * 0.55 * pulse;
+          gl_FragColor = vec4(vec3(1.0, 0.55, 0.14), a);
+        }
+      `,
+    });
+    const haloGeo = new THREE.PlaneGeometry(4.6, 4.6);
+    const halo = new THREE.Mesh(haloGeo, glowMat);
+    halo.position.y = 9.95;
+
+    // Rising glowing sparks / embers
+    const sparkCount = 28;
+    const sparkPos = new Float32Array(sparkCount * 3);
+    const sparkSeed = new Float32Array(sparkCount);
+    for (let i = 0; i < sparkCount; i += 1) {
+      sparkSeed[i] = Math.random();
+      sparkPos[i * 3] = (Math.random() - 0.5) * 0.55;
+      sparkPos[i * 3 + 1] = 8.9 + Math.random() * 5.0;
+      sparkPos[i * 3 + 2] = (Math.random() - 0.5) * 0.55;
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+    sparkGeo.setAttribute('aSeed', new THREE.BufferAttribute(sparkSeed, 1));
+    const sparkMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+      uniforms: { uTime: uFlameTime },
+      vertexShader: `
+        attribute float aSeed;
+        uniform float uTime;
+        varying float vLife;
+        void main() {
+          float life = fract(aSeed + uTime * (0.42 + aSeed * 0.25));
+          vLife = life;
+          vec3 p = position;
+          p.y = 9.0 + life * 5.6;
+          p.x += life * 0.85 + sin(uTime * 5.0 + aSeed * 18.0) * 0.28 * life;
+          p.z += cos(uTime * 4.3 + aSeed * 23.0) * 0.25 * life;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((24.0 * (1.0 - life * 0.65)) / -mv.z, 2.0, 7.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vLife;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          float a = max(0.0, 1.0 - d * d) * (1.0 - vLife);
+          vec3 col = mix(vec3(1.0, 0.92, 0.55), vec3(1.0, 0.35, 0.05), vLife);
+          gl_FragColor = vec4(col * 1.4, a);
+        }
+      `,
+    });
+    const sparks = new THREE.Points(sparkGeo, sparkMat);
+
+    // Warm flickering point light illuminating the shroud & yellow stack
+    flareLight = new THREE.PointLight(0xff8c2b, 14, 24, 1.6);
+    flareLight.position.set(0, 10.6, 0);
+
+    flareGroup.add(outerFlame, innerFlame, sheetA, sheetB, halo, sparks, flareLight);
+    scene.add(flareGroup);
+    flareExtras.push(flameMat, glowMat, sparkMat, outerGeo, innerGeo, sheetGeo, haloGeo, sparkGeo);
+  }
   f = frame(479, 957, 0); ground(479, 957, 12, 8, 0);
   put(M.concrete, box(12, 0.4, 8), 0, 0.2, 0, 0, f); put(M.dark, box(11, 0.2, 3), 0, 0.5, -1.9, 0, f);
   put(M.white, soft(11, 2.9, 2.9, 0.06), 0, 2.05, -1.9, 0, f); put(M.galv, box(11.3, 0.1, 3.2), 0, 3.55, -1.9, 0, f);
@@ -632,8 +808,217 @@ export async function createPlant(canvas, { phone, onFrame, onDrag }) {
   };
   let [t, top] = building(633, 1988, 16, 22, 2, -6);
   [-6, -2, 2].forEach((z) => { for (let i = 0; i < 4; i += 1) put(M.glass, box(1.7, 0.05, 2.8).rotateX(0.35), -5.4 + i * 1.8, top + 0.9, z, 0, t); }); put(M.rubber, cyl(0.75, 1.5, 20), 5.6, top + 0.9, 7.4, 0, t); put(M.rubber, cyl(0.75, 1.5, 20), 3.8, top + 0.9, 7.4, 0, t);
-  building(645, 1915, 10, 9, 1, -6); building(399, 1332, 6, 10, 1, -4); building(337, 1999, 9, 4.6, 1, -6);
-  [t, top] = building(408, 1291, 8, 4, 1, 8); fan(-2, top + 0.4, 0, 0.6, t); [t] = building(396, 1372, 6, 3.4, 1, 4);
+  building(645, 1915, 10, 9, 1, -6); building(337, 1999, 9, 4.6, 1, -6);
+
+  /* ── Detailed Power Utility Zone: Transformer (8×4 m), Electrical Room (6×10 m), D.G. Set (6×3 m) ── */
+  const makeSign = (title, subtitle, bg = '#0f3d30', accent = '#f2c14e') => {
+    const cv = document.createElement('canvas');
+    cv.width = 512; cv.height = 144;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 144);
+    ctx.fillStyle = accent; ctx.fillRect(0, 0, 512, 14);
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 4; ctx.strokeRect(4, 4, 504, 136);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 46px "Space Grotesk", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(title, 256, 68);
+    ctx.fillStyle = accent; ctx.font = '600 24px "IBM Plex Mono", monospace';
+    ctx.fillText(subtitle, 256, 114);
+    const tx = new THREE.CanvasTexture(cv);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.45, metalness: 0.08 });
+    flareExtras.push(tx, m);
+    return m;
+  };
+  const putSign = (mat_, w, h, x, y, z, ry, fr) => {
+    const g = new THREE.PlaneGeometry(w, h);
+    const mesh = new THREE.Mesh(g, mat_);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    mesh.applyMatrix4(fr);
+    scene.add(mesh);
+    flareExtras.push(g);
+  };
+  const makeSignHazard = () => {
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#f2c14e'; ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, 118, 118);
+    ctx.fillStyle = '#111';
+    ctx.beginPath(); ctx.moveTo(74, 18); ctx.lineTo(36, 70); ctx.lineTo(62, 70); ctx.lineTo(52, 110); ctx.lineTo(94, 56); ctx.lineTo(66, 56); ctx.closePath(); ctx.fill();
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.4, metalness: 0.1 });
+    flareExtras.push(tx, m);
+    return m;
+  };
+  const hazardMat = makeSignHazard();
+
+  // 1) TRANSFORMER YARD — 8 × 4 m at (408, 1291, 8°)
+  {
+    const tf = frame(408, 1291, 8);
+    ground(408, 1291, 8.6, 4.6, 8, 0.7);
+    // Concrete oil-containment plinth & gravel soak bed
+    put(M.concrete, box(8, 0.36, 4), 0, 0.18, 0, 0, tf);
+    put(M.dark, box(7.2, 0.08, 3.2), 0, 0.38, 0, 0, tf);
+    // Outer raised oil curb
+    [-1.92, 1.92].forEach((z) => put(M.concrete, box(8, 0.24, 0.16), 0, 0.48, z, 0, tf));
+    [-3.92, 3.92].forEach((x) => put(M.concrete, box(0.16, 0.24, 4), x, 0.48, 0, 0, tf));
+    // Two oil-immersed transformer units / bays inside yard
+    [-1.8, 1.4].forEach((ox, idx) => {
+      const sc = idx === 0 ? 1 : 0.78;
+      // Main transformer tank
+      put(M.blue, soft(1.8 * sc, 1.75 * sc, 1.35 * sc, 0.05), ox, 0.4 + 0.875 * sc, 0, 0, tf);
+      // Top bolted cover plate
+      put(M.dark, box(1.92 * sc, 0.1 * sc, 1.46 * sc), ox, 0.4 + 1.8 * sc, 0, 0, tf);
+      // Cooling radiator fin banks (front & back)
+      [-1, 1].forEach((sz) => {
+        for (let k = -3; k <= 3; k += 1) {
+          put(M.grey, box(0.05, 1.25 * sc, 0.42 * sc), ox + k * 0.22 * sc, 0.4 + 0.9 * sc, sz * 0.88 * sc, 0, tf);
+        }
+        put(M.grey, box(1.5 * sc, 0.08, 0.08), ox, 0.4 + 1.45 * sc, sz * 0.82 * sc, 0, tf);
+        put(M.grey, box(1.5 * sc, 0.08, 0.08), ox, 0.4 + 0.35 * sc, sz * 0.82 * sc, 0, tf);
+      });
+      // Conservator expansion drum on top
+      put(M.grey, lying(0.32 * sc, 1.5 * sc, 16), ox, 0.4 + 2.28 * sc, -0.35 * sc, 0, tf);
+      bar(M.dark, [ox - 0.35 * sc, 0.4 + 1.8 * sc, -0.35 * sc], [ox - 0.35 * sc, 0.4 + 2.15 * sc, -0.35 * sc], 0.04, tf, 6);
+      bar(M.dark, [ox + 0.35 * sc, 0.4 + 1.8 * sc, -0.35 * sc], [ox + 0.35 * sc, 0.4 + 2.15 * sc, -0.35 * sc], 0.04, tf, 6);
+      // 3 HV porcelain insulator bushings + 3 LV bushings
+      [-0.5, 0, 0.5].forEach((bx) => {
+        for (let r = 0; r < 4; r += 1) {
+          put(M.red, cyl((0.12 - r * 0.012) * sc, 0.13 * sc, 10), ox + bx * sc, 0.4 + (1.92 + r * 0.13) * sc, 0.25 * sc, 0, tf);
+        }
+        put(M.galv, cyl(0.03, 0.18 * sc, 8), ox + bx * sc, 0.4 + 2.52 * sc, 0.25 * sc, 0, tf);
+      });
+      // Side marshalling / OLTC control box
+      put(M.white, box(0.42, 0.72, 0.62), ox + 1.02 * sc, 0.4 + 0.72 * sc, 0.15, 0, tf);
+    });
+    // Overhead steel gantry portal & busbar conductors
+    [-3.1, 3.1].forEach((px) => bar(M.galv, [px, 0.36, -1.25], [px, 3.85, -1.25], 0.09, tf, 8));
+    bar(M.galv, [-3.25, 3.85, -1.25], [3.25, 3.85, -1.25], 0.075, tf, 8);
+    [-2.3, -1.8, -1.3, 1.0, 1.4, 1.8].forEach((bx) => {
+      put(M.red, cyl(0.08, 0.28, 8), bx, 3.68, -1.25, 0, tf);
+      bar(M.dark, [bx, 3.55, -1.25], [bx, 2.9, 0.25], 0.018, tf, 4);
+    });
+    // Perimeter galvanized chain-link safety fence (1.9 m high)
+    const fc = [[-3.95, -1.95], [3.95, -1.95], [3.95, 1.95], [-3.95, 1.95], [-3.95, -1.95]];
+    for (let i = 0; i < 4; i += 1) {
+      const [ax, az] = fc[i], [bx, bz] = fc[i + 1];
+      const steps = Math.round(Math.hypot(bx - ax, bz - az) / 0.42);
+      [0.95, 1.85, 2.3].forEach((yy) => bar(M.galv, [ax, yy, az], [bx, yy, bz], 0.024, tf, 4));
+      for (let j = 0; j <= steps; j += 1) {
+        const px = ax + ((bx - ax) * j) / steps;
+        const pz = az + ((bz - az) * j) / steps;
+        bar(j % 4 === 0 ? M.yellow : M.galv, [px, 0.36, pz], [px, 2.3, pz], j % 4 === 0 ? 0.04 : 0.012, tf, 4);
+      }
+    }
+    // Signboards (front & road-facing side) + hazard triangle
+    const tfSign = makeSign('TRANSFORMER', '8.0 × 4.0 m YARD', '#123d32', '#f2c14e');
+    putSign(tfSign, 3.6, 0.98, 0, 1.55, 2.02, 0, tf);
+    putSign(tfSign, 3.6, 0.98, 0, 1.55, -2.02, Math.PI, tf);
+    putSign(hazardMat, 0.55, 0.55, -2.5, 1.55, 2.03, 0, tf);
+    putSign(hazardMat, 0.55, 0.55, -4.02, 1.55, 0, -Math.PI / 2, tf);
+  }
+
+  // 2) ELECTRICAL ROOM — 6 × 10 m at (399, 1332, -4°)
+  {
+    const ef = frame(399, 1332, -4);
+    const w = 6, d = 10, h = 3.8;
+    ground(399, 1332, w, d, -4, 0.7);
+    // Concrete plinth + building shell + crisp parapet
+    put(M.concrete, box(w + 0.4, 0.5, d + 0.4), 0, 0.25, 0, 0, ef);
+    put(M.plaster, box(w, h, d), 0, h / 2, 0, 0, ef);
+    put(M.green, box(w + 0.14, 0.32, d + 0.14), 0, h - 0.16, 0, 0, ef);
+    put(M.concrete, box(w + 0.55, 0.22, d + 0.55), 0, h + 0.08, 0, 0, ef);
+    [-1, 1].forEach((s) => {
+      put(M.plaster, box(w + 0.1, 0.65, 0.2), 0, h + 0.46, s * (d / 2 - 0.06), 0, ef);
+      put(M.plaster, box(0.2, 0.65, d), s * (w / 2 - 0.06), h + 0.46, 0, 0, ef);
+    });
+    // Heavy double steel switchgear doors (plant-facing +X and road-facing -X)
+    [-1, 1].forEach((s) => {
+      put(M.dark, box(0.14, 2.5, 2.1), s * (w / 2 + 0.02), 1.48, 0, 0, ef);
+      put(M.grey, box(0.12, 2.38, 0.96), s * (w / 2 + 0.05), 1.46, -0.5, 0, ef);
+      put(M.grey, box(0.12, 2.38, 0.96), s * (w / 2 + 0.05), 1.46, 0.5, 0, ef);
+      // Rain canopy & access steps
+      put(M.concrete, box(1.3, 0.16, 2.9), s * (w / 2 + 0.65), 2.9, 0, 0, ef);
+      put(M.concrete, box(1.2, 0.25, 2.6), s * (w / 2 + 0.58), 0.12, 0, 0, ef);
+      // Industrial ventilation louver grilles flanking the door
+      [-3.1, 3.1].forEach((lz) => {
+        put(M.dark, box(0.12, 1.5, 1.9), s * (w / 2 + 0.02), 2.15, lz, 0, ef);
+        for (let l = 0; l < 6; l += 1) {
+          put(M.louver, box(0.14, 0.12, 1.72), s * (w / 2 + 0.05), 1.58 + l * 0.22, lz, 0, ef);
+        }
+        put(M.concrete, box(0.45, 0.1, 2.15), s * (w / 2 + 0.22), 2.96, lz, 0, ef);
+      });
+    });
+    // End louvers
+    [-1, 1].forEach((sz) => {
+      put(M.dark, box(2.4, 1.35, 0.12), 0, 2.25, sz * (d / 2 + 0.02), 0, ef);
+      for (let l = 0; l < 5; l += 1) {
+        put(M.louver, box(2.2, 0.12, 0.14), 0, 1.78 + l * 0.22, sz * (d / 2 + 0.05), 0, ef);
+      }
+    });
+    // Roof equipment: 2 industrial AC condensers + turbo exhaust ventilator + skylight strip
+    [-2.4, 2.4].forEach((rz) => {
+      put(M.white, soft(1.3, 1.05, 0.72, 0.04), -1.1, h + 0.72, rz, 0, ef);
+      put(M.dark, across(0.42, 0.06, 12), -1.1, h + 0.75, rz + 0.37, 0, ef);
+    });
+    fan(1.35, h + 0.45, -1.5, 0.62, ef);
+    fan(1.35, h + 0.45, 1.5, 0.62, ef);
+    // Exterior galvanized armored cable tray running along north side toward Transformer
+    put(M.galv, box(0.65, 0.12, 3.8), -1.2, 0.65, -d / 2 - 1.5, 0, ef);
+    [-1.2].forEach((cx) => [-0.18, 0, 0.18].forEach((o) => bar(M.dark, [cx + o, 0.72, -d / 2], [cx + o, 0.72, -d / 2 - 3.4], 0.045, ef, 6)));
+    // High-contrast mounted signboards on both long walls + front + hazard decals
+    const erSign = makeSign('ELECTRICAL ROOM', '6.0 × 10.0 m · LT/HT PANELS', '#0f3d30', '#a3d65c');
+    putSign(erSign, 5.2, 1.15, w / 2 + 0.1, 3.35, 0, Math.PI / 2, ef);
+    putSign(erSign, 5.2, 1.15, -(w / 2 + 0.1), 3.35, 0, -Math.PI / 2, ef);
+    putSign(erSign, 4.2, 0.95, 0, 3.35, -(d / 2 + 0.1), Math.PI, ef);
+    putSign(hazardMat, 0.58, 0.58, w / 2 + 0.08, 1.85, 1.65, Math.PI / 2, ef);
+    putSign(hazardMat, 0.58, 0.58, -(w / 2 + 0.08), 1.85, -1.65, -Math.PI / 2, ef);
+  }
+
+  // 3) D.G. SET — 6 × 3 m at (396, 1372, 4°)
+  {
+    const dg = frame(396, 1372, 4);
+    ground(396, 1372, 6.4, 3.4, 4, 0.7);
+    // Concrete vibration-isolated foundation slab + yellow safety edge
+    put(M.concrete, box(6.0, 0.42, 3.0), 0, 0.21, 0, 0, dg);
+    put(M.yellow, box(6.06, 0.08, 3.06), 0, 0.42, 0, 0, dg);
+    put(M.dark, box(5.5, 0.24, 2.35), 0, 0.58, 0, 0, dg);
+    // Acoustic diesel generator canopy enclosure (dark emerald steel housing)
+    put(M.green, soft(5.2, 2.25, 2.2, 0.08), 0, 1.8, 0, 0, dg);
+    put(M.dark, box(5.32, 0.14, 2.34), 0, 2.94, 0, 0, dg);
+    // Recessed side acoustic intake/service doors & louvers
+    [-1, 1].forEach((sz) => {
+      [-1.55, 0, 1.55].forEach((dx) => {
+        put(M.dark, box(1.22, 1.72, 0.06), dx, 1.75, sz * 1.11, 0, dg);
+        for (let l = 0; l < 5; l += 1) {
+          put(M.louver, box(0.95, 0.12, 0.08), dx, 1.16 + l * 0.24, sz * 1.13, 0, dg);
+        }
+      });
+      // Control panel view window with green status indicator
+      put(M.glass, box(0.58, 0.42, 0.05), 1.55, 2.18, sz * 1.14, 0, dg);
+      put(M.dark, box(0.06, 0.36, 0.06), 0.12, 1.65, sz * 1.14, 0, dg);
+    });
+    // Radiator discharge grille on end (+X)
+    put(M.dark, box(0.08, 1.75, 1.8), 2.61, 1.82, 0, 0, dg);
+    for (let l = 0; l < 6; l += 1) put(M.louver, box(0.1, 0.14, 1.62), 2.64, 1.18 + l * 0.24, 0, 0, dg);
+    // Base diesel day-tank & fill pipe (-X end)
+    put(M.grey, soft(0.55, 0.85, 1.55, 0.04), -2.85, 0.92, 0, 0, dg);
+    bar(M.yellow, [-2.85, 1.35, 0.45], [-2.85, 1.7, 0.45], 0.04, dg, 6);
+    // Roof-mounted cylindrical exhaust silencer / muffler + tall stainless vertical stack
+    put(M.inox, lying(0.36, 2.6, 16), -0.6, 3.42, 0, 0, dg);
+    bar(M.grey, [-1.2, 2.95, 0], [-1.2, 3.25, 0], 0.06, dg, 6);
+    bar(M.grey, [0, 2.95, 0], [0, 3.25, 0], 0.06, dg, 6);
+    bar(M.inox, [-1.85, 3.42, 0], [-2.35, 3.42, 0], 0.11, dg, 8);
+    bar(M.inox, [-2.35, 3.42, 0], [-2.35, 5.45, 0], 0.11, dg, 10);
+    // Rain flap cap on stack tip
+    put(M.dark, cyl(0.16, 0.06, 12).rotateZ(0.28), -2.35, 5.52, 0, 0, dg);
+    // Crisp D.G. SET signboards on both sides
+    const dgSign = makeSign('D.G. SET', '6.0 × 3.0 m BACKUP POWER', '#1b2b27', '#f2c14e');
+    putSign(dgSign, 3.2, 0.88, 0, 2.38, 1.18, 0, dg);
+    putSign(dgSign, 3.2, 0.88, 0, 2.38, -1.18, Math.PI, dg);
+    putSign(hazardMat, 0.46, 0.46, 2.66, 2.25, 0.65, Math.PI / 2, dg);
+  }
   f = frame(325, 1825, -5); put(M.galv, box(3.4, 0.16, 18), 1.4, 0.1, 0, 0, f); for (let i = -4; i <= 4; i += 1) put(M.dark, box(3.4, 0.02, 0.05), 1.4, 0.19, i * 2, 0, f); // weighbridge
 
   await breathe();
@@ -852,7 +1237,13 @@ export async function createPlant(canvas, { phone, onFrame, onDrag }) {
   const frameLoop = () => {
     timer.update();
     const dt = Math.min(0.05, timer.getDelta());
-    step(dt); if (flowing) uTime.value += dt;
+    step(dt);
+    uFlameTime.value += dt;
+    if (flareLight) {
+      const tf = uFlameTime.value;
+      flareLight.intensity = 13 + Math.sin(tf * 9.3) * 3.2 + Math.cos(tf * 17.1) * 1.8;
+    }
+    if (flowing) uTime.value += dt;
     renderer.render(scene, camera); onFrame(labels());
   };
   resize(); goTo(-1, true); renderer.shadowMap.needsUpdate = true;
@@ -875,7 +1266,7 @@ export async function createPlant(canvas, { phone, onFrame, onDrag }) {
       scene.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
       Object.values(mats).forEach((m) => m.dispose());
       Object.values(tex).forEach((s) => { if (s.isTexture) s.dispose(); else { s.map.dispose(); s.normalMap?.dispose(); } });
-      [groundMat, fieldMat, skyMat, groundTex, maskTex, fieldTex, envTarget, sun.shadow, renderer].forEach((o) => o.dispose());
+      [groundMat, fieldMat, skyMat, groundTex, maskTex, fieldTex, envTarget, sun.shadow, renderer, ...flareExtras].forEach((o) => o.dispose());
     },
   };
 }
